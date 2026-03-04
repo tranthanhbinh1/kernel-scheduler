@@ -1,10 +1,13 @@
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <signal.h>
+#include <unistd.h>
 #include "sched/term.h"
 
 void open_task_log_and_xterm(task_t *t, char *title) {
+  (void)title;
   mkdir("tasklogs", 0700);
 
   char path[128];
@@ -15,12 +18,15 @@ void open_task_log_and_xterm(task_t *t, char *title) {
 
   pid_t pid = fork();
   if (pid == 0) {
-    char cmd[256];
-    snprintf(cmd, sizeof(cmd), "tail -f '%s'", path);
-    execlp("xterm", "xterm",
-           "-T", title ? title : "task",
-           "-e", "sh", "-c", cmd,
-           (char*)NULL);
+    char cwd[512];
+    if (!getcwd(cwd, sizeof(cwd))) cwd[0] = '\0';
+    char abspath[640];
+    snprintf(abspath, sizeof(abspath), "%s/%s", cwd, path);
+    char script[1024];
+    snprintf(script, sizeof(script),
+             "tell application \"Terminal\" to do script \"tail -f '%s'\"",
+             abspath);
+    execlp("osascript", "osascript", "-e", script, (char*)NULL);
     _exit(127);
   }
 

@@ -21,7 +21,9 @@ static task_t *current;
 
 static int next_tid;
 
-static void task_trampoline(uintptr_t fn_ptr, uintptr_t task_ptr) {
+static void task_trampoline(int fn_hi, int fn_lo, int task_hi, int task_lo) {
+  uintptr_t fn_ptr   = ((uintptr_t)(unsigned int)fn_hi   << 32) | (uintptr_t)(unsigned int)fn_lo;
+  uintptr_t task_ptr = ((uintptr_t)(unsigned int)task_hi << 32) | (uintptr_t)(unsigned int)task_lo;
   prog_fn fn = (prog_fn)fn_ptr;
   task_t *t = (task_t*)task_ptr;
   fn(t->argc, t->argv, t->out_fd);
@@ -59,8 +61,9 @@ int task_spawn(char *name, prog_fn fn, int argc, char **argv) {
   t->ctx.uc_stack.ss_size = t->stack_sz;
   t->ctx.uc_link = &kernel_ctx;
 
-  makecontext(&t->ctx, (void(*)())task_trampoline, 2,
-              (uintptr_t)fn, (uintptr_t)t);
+  makecontext(&t->ctx, (void(*)())task_trampoline, 4,
+              (int)((uintptr_t)fn >> 32), (int)(uintptr_t)fn,
+              (int)((uintptr_t)t  >> 32), (int)(uintptr_t)t);
 
   list_push(&runq_head, &runq_tail, (void*)t);
   return t->tid;
@@ -69,18 +72,29 @@ int task_spawn(char *name, prog_fn fn, int argc, char **argv) {
 void task_schedule(ucontext_t *uctx) {(void)uctx;}
 
 void task_yield(void) {
-  // to be implemented
+  timer_disable();
+  current->state = T_YIELD;
+  list_push(&runq_head, &runq_tail, (void*)current);
+  swapcontext(&current->ctx,&kernel_ctx);
+  timer_enable();
 }
 
 void task_exit(void) {
-  // to be implemented
+  timer_disable();
+  current->state = T_ZOMBIE;
+  // Push the exited state to the Zombie queue so task_reap() can kill it later
+  list_push(&z_head, &z_tail, (void*)current);
+  setcontext(&kernel_ctx);
 }
 
 void task_run_until_idle(void) {
   timer_arm_quantum();
   timer_disable();
   while (1) {
-    // to be implemented
+    task_t *t = (task_t*)list_pop(&runq_head, &runq_tail);
+    if (!t) break;
+    current = t;
+    swapcontext(&kernel_ctx, &t->ctx);
   }
   timer_disarm_quantum();
 }
@@ -106,7 +120,9 @@ void task_writef(int fd, char *fmt, ...) {
   va_list ap;
   timer_disable();
   va_start(ap, fmt);
-  vdprintf(fd, fmt, ap);
+  char buf[1024];
+  int n = vsnprintf(buf, sizeof(buf), fmt, ap);
+  if (n > 0) write(fd, buf, n < (int)sizeof(buf) ? n : (int)sizeof(buf));
   va_end(ap);
   timer_enable();
 }

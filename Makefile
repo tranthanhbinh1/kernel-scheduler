@@ -1,5 +1,5 @@
 CC=gcc
-CFLAGS=-std=c11 -O0 -g -Wall -Wextra -Iinclude -D_GNU_SOURCE
+CFLAGS=-std=c11 -O0 -g -Wall -Wextra -Iinclude -D_GNU_SOURCE -D_XOPEN_SOURCE=600 -Wno-deprecated-declarations
 
 COMMON_SRC=common/util.c common/list.c common/shell.c common/progs.c
 
